@@ -17,6 +17,8 @@ const outDir = path.resolve(process.argv[2] || 'out')
 const NEXT_DATA_RE =
   /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/
 
+// 导出布局是 trailingSlash:false ⇒ 文章落在 out/article/<slug>.html（而不是 <slug>/index.html），
+// 所以这里按「所有 .html」收集，不能只认 index.html，否则会扫到 0 篇文章而假通过。
 function walkHtml(dir, acc = []) {
   let entries
   try {
@@ -26,8 +28,12 @@ function walkHtml(dir, acc = []) {
   }
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) walkHtml(full, acc)
-    else if (entry.isFile() && entry.name === 'index.html') acc.push(full)
+    if (entry.isDirectory()) {
+      if (entry.name === '_next' || entry.name === 'images') continue
+      walkHtml(full, acc)
+    } else if (entry.isFile() && entry.name.endsWith('.html')) {
+      acc.push(full)
+    }
   }
   return acc
 }
@@ -85,6 +91,15 @@ for (const file of files) {
 console.log(
   `[check-empty-articles] 扫描 ${files.length} 个页面，其中文章 ${posts.length} 篇`
 )
+
+// 兜底：一篇文章都没识别到，说明导出结构变了或产物异常——此时「全部有正文」是假通过。
+if (posts.length === 0) {
+  console.error(
+    '[check-empty-articles] ❌ 没有识别到任何文章页（type=Post），' +
+      '导出结构可能已变，请检查本脚本的页面收集逻辑'
+  )
+  process.exit(1)
+}
 
 if (unparsable.length) {
   console.warn(
