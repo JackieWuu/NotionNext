@@ -51,6 +51,19 @@ jobs:
           NEXT_PUBLIC_COMMENT_TWIKOO_CDN_URL: ${{ secrets.NEXT_PUBLIC_COMMENT_TWIKOO_CDN_URL }}
           NEXT_PUBLIC_CUSTOM_RIGHT_CLICK_CONTEXT_MENU: ${{ secrets.NEXT_PUBLIC_CUSTOM_RIGHT_CLICK_CONTEXT_MENU }}
           NEXT_PUBLIC_POST_SORT_BY: date
+          # 2026-12-02：构建期 Notion 接口被 429 限流，SSG 阶段多 worker 并发抓 block，
+          # 单次构建有 47/89 篇文章抓取失败并导出成「无正文页」。
+          # 对策：把 block 抓取挪到预热阶段、单线程顺序抓，SSG 全部命中本地缓存。
+          # 详见 docs/user-guide/deploy/build-tuning.md
+          BUILD_PREFETCH_ENABLED: 'true'
+          BUILD_PREFETCH_CONCURRENCY: '1'
+          NOTION_BUILD_RATE_MAX_PER_MINUTE: '40'
+          NOTION_BUILD_RATE_MIN_INTERVAL_MS: '400'
+          STATIC_PAGE_GENERATION_TIMEOUT: '600'
+
+      - name: 校验空正文文章（构建闸门）
+        # 抓取失败的页面仍会「成功」导出成无正文页，这里兜住：有空正文就不许发布。
+        run: node scripts/check-empty-articles.mjs out
 
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
