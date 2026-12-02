@@ -23,7 +23,9 @@ const SearchInput = props => {
     const key = searchInputRef.current.value
     if (key && key !== '') {
       setLoadingState(true)
-      router.push({ pathname: '/search/' + key }).then(r => {
+      // 静态导出（output: 'export'）下 /search/[keyword] 只生成了 getStaticPaths
+      // 枚举的那一页，其余关键词会 404；改走 /search?s=，由前端过滤全部文章。
+      router.push({ pathname: '/search', query: { s: key } }).then(r => {
         setLoadingState(false)
       })
       // location.href = '/search/' + key
