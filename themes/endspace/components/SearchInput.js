@@ -38,7 +38,7 @@ export const SearchInput = ({ keyword = '', locale, compact = false, titleMeta =
   const handleSearch = (e) => {
     e.preventDefault()
     if (searchTerm.trim()) {
-      router.push(`/search/${encodeURIComponent(searchTerm)}`)
+      router.push({ pathname: '/search', query: { s: searchTerm } })
     }
   }
 

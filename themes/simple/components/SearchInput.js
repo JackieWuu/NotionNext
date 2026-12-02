@@ -19,7 +19,7 @@ const SearchInput = ({ keyword, cRef, className }) => {
 
     if (key && key !== '') {
       setLoadingState(true)
-      location.href = '/search/' + key
+      location.href = '/search?s=' + encodeURIComponent(key)
     } else {
       router.push({ pathname: '/' }).then(r => {
       })

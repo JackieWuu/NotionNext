@@ -28,7 +28,7 @@ const SearchInput = props => {
       router.push({ pathname: '/search', query: { s: key } }).then(r => {
         setLoadingState(false)
       })
-      // location.href = '/search/' + key
+      // location.href = '/search?s=' + encodeURIComponent(key)
     } else {
       router.push({ pathname: '/' }).then(r => {})
     }
