@@ -3,6 +3,6 @@
 # 2026-12-02：站内搜索改走 /search?s=<关键词>（静态导出下 /search/[keyword]
 # 只生成了 getStaticPaths 枚举的那一页，其余关键词直连会落到 404）。
 # 已经被分享出去的旧链接（/search/iKuai 这类）在这里 301 到新参数形式。
-# 注：真实存在的静态文件优先于本表，因此 /search/NotionNext 仍由页面自身响应。
-/search/:kw /search?s=:kw 301
-/search/:kw/ /search?s=:kw 301
+# 注：实测 Pages 对本表的匹配优先于静态文件，因此 /search/NotionNext 也会被重定向（等价内容，无副作用）。
+# 用 splat 而不是 :kw 占位符：:kw 在查询串目标里不会被替换（实测 301 到 ?s=%3Akw）。
+/search/* /search?s=:splat 301
