@@ -42,6 +42,16 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile --network-timeout 600000
 
+      - name: Restore Notion block cache
+        # 每次 run 都是全新 checkout，.next/cache/notion 默认不跨 run 保留，于是每天都要从零抓
+        # 全部 block（约 180 次请求）；连续两次构建就会把限流额度用穿。
+        # 缓存键里含 page.lastEditedDate：改过的页面自然 miss，没改的页面 0 次请求。
+        uses: actions/cache/restore@v4
+        with:
+          path: .next/cache/notion
+          key: notion-blocks-${{ github.run_id }}
+          restore-keys: notion-blocks-
+
       - name: Build static export
         run: yarn export
         env:
@@ -57,9 +67,19 @@ jobs:
           # 详见 docs/user-guide/deploy/build-tuning.md
           BUILD_PREFETCH_ENABLED: 'true'
           BUILD_PREFETCH_CONCURRENCY: '1'
-          NOTION_BUILD_RATE_MAX_PER_MINUTE: '40'
-          NOTION_BUILD_RATE_MIN_INTERVAL_MS: '400'
-          STATIC_PAGE_GENERATION_TIMEOUT: '600'
+          # 分钟窗口上限一旦成为瓶颈，RateLimiter 会攒请求、窗口一翻滚再一次性放行，
+          # 形成突发并再次触发 429。设成高于间隔能产生的速率（120 > 60）让它永不生效，
+          # 只靠 1s 间隔平滑定速（约 60 次/分）。
+          NOTION_BUILD_RATE_MAX_PER_MINUTE: '120'
+          NOTION_BUILD_RATE_MIN_INTERVAL_MS: '1000'
+          STATIC_PAGE_GENERATION_TIMEOUT: '900'
+
+      - name: Save Notion block cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .next/cache/notion
+          key: notion-blocks-${{ github.run_id }}
 
       - name: 校验空正文文章（构建闸门）
         # 抓取失败的页面仍会「成功」导出成无正文页，这里兜住：有空正文就不许发布。
