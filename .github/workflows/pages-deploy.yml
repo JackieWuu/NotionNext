@@ -92,6 +92,12 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy out --project-name=jackiewu-blog --branch=main
 
+      - name: 部署后线上核验（正文 + 配图）
+        # 2026-12-02 起强制：每次部署后直接读线上页面核验，不信构建日志。
+        # 两次事故（47 篇空正文、1549 张配图 404）都是线上才暴露，老文章受影响最重，
+        # 分别是读者报的。判据：每篇 blockMap 有块、wordCount > 0；配图抽样失败率 ≤ 10%。
+        run: node scripts/check-live-articles.mjs --base https://www.jackiewu.top --sample 3 --concurrency 5
+
       - name: Summary
         run: |
           echo "部署完成：https://www.jackiewu.top" >> "$GITHUB_STEP_SUMMARY"
