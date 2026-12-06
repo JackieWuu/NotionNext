@@ -9,8 +9,13 @@ on:
   push:
     branches: [main]
   schedule:
-    # UTC 20:00 = 次日 04:00 CST，避开白天访问高峰
-    - cron: '0 20 * * *'
+    # 2026-12-06：daily 单跑点被 GitHub schedule 排队（实测漂移 4.5–10.5 h，改文到上线的延迟
+    # 名义 8 h、实际 12–19 h，2026-12-04 之后还出现过 3 天没有任何运行）。改为每 2 小时一次：
+    # 名义最大延迟 2 h，叠加约 30 min 构建时间。GitHub 在繁忙时段会延迟甚至跳过 schedule
+    # （整点最忙，故错开 :00），跳过时下一次仍在 2 h 内到达。
+    # 约 12 次/天 × 构建分钟数；公开仓库 Actions 分钟数免费，但需留意 Notion 请求量与配额。
+    # 另注：本文件的 push 触发只对本文件所在的 .github/ 变更生效，靠 push 同步 Notion 改文不可行。
+    - cron: '5 */2 * * *'
   workflow_dispatch:
     inputs:
       reason:
