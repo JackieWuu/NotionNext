@@ -91,7 +91,13 @@ jobs:
 
       - name: 清理构建期锁文件
         # 预热脚本与 next build 若被中断，锁文件可能残留；在构建前清一遍，避免互等。
-        run: rm -f .notion-api-lock .notion-du-*.lock 2>/dev/null; find .next/cache/notion -name '*.lock' -delete 2>/dev/null; true
+        # 2026-12-07：Notion 限流器仍在仓库根写 .notion-api-lock；文件锁已挪到系统临时目录，
+        # 这里顺手清掉旧的 .next 下的锁目录，并把 shell 的错误全部吞掉（不再因 ls 报错而失败）。
+        run: |
+          rm -f .notion-api-lock .notion-du-*.lock || true
+          rm -rf .next/cache/notion/sessions || true
+          rm -rf "${TMPDIR:-/tmp}/notionnext-locks" || true
+          true
 
       - name: Build static export
         run: yarn export
