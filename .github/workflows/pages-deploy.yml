@@ -57,6 +57,23 @@ jobs:
           key: notion-blocks-${{ github.run_id }}
           restore-keys: notion-blocks-
 
+      - name: 预热优先页面
+        # 2026-12-07：原先在 next build 的每个子进程里全量预热 96 篇（并发 1、间隔 1s），
+        # 单篇挂住就把整次构建拖到取消。改为在构建前单独跑一次批量预热：
+        # 只预热 top5 默认 + top5 最新共约 10 篇，失败只记日志不阻断（非 0 也继续）。
+        run: node scripts/prefetch-blocks.mjs || true
+        env:
+          NOTION_PAGE_ID: ${{ secrets.NOTION_PAGE_ID }}
+          BUILD_PREFETCH_CONCURRENCY: '1'
+          NOTION_BUILD_RATE_MAX_PER_MINUTE: '120'
+          NOTION_BUILD_RATE_MIN_INTERVAL_MS: '1000'
+          NOTION_FETCH_TIMEOUT_MS: '30000'
+          NOTION_CALL_TIMEOUT_MS: '60000'
+
+      - name: 清理构建期锁文件
+        # 预热脚本与 next build 若被中断，锁文件可能残留；在构建前清一遍，避免互等。
+        run: rm -f .notion-api-lock .notion-du-*.lock 2>/dev/null; find .next/cache/notion -name '*.lock' -delete 2>/dev/null; true
+
       - name: Build static export
         run: yarn export
         env:
@@ -68,10 +85,15 @@ jobs:
           NEXT_PUBLIC_POST_SORT_BY: date
           # 2026-12-02：构建期 Notion 接口被 429 限流，SSG 阶段多 worker 并发抓 block，
           # 单次构建有 47/89 篇文章抓取失败并导出成「无正文页」。
-          # 对策：把 block 抓取挪到预热阶段、单线程顺序抓，SSG 全部命中本地缓存。
+          # 2026-12-07：全量预热取消，改由上面的「预热优先页面」步骤先抓 top5+最新 5 篇；
+          # 其余页面在构建中按需抓取（锁超时降级、单请求超时 60s、整次调用 5min 硬上限）。
           # 详见 docs/user-guide/deploy/build-tuning.md
-          BUILD_PREFETCH_ENABLED: 'true'
+          BUILD_PREFETCH_ENABLED: 'false'
           BUILD_PREFETCH_CONCURRENCY: '1'
+          NOTION_FETCH_TIMEOUT_MS: '30000'
+          NOTION_FETCH_RETRIES: '2'
+          NOTION_CALL_TIMEOUT_MS: '300000'
+          BUILD_STATIC_PATHS_TIMEOUT_MS: '300000'
           # 分钟窗口上限一旦成为瓶颈，RateLimiter 会攒请求、窗口一翻滚再一次性放行，
           # 形成突发并再次触发 429。设成高于间隔能产生的速率（120 > 60）让它永不生效，
           # 只靠 1s 间隔平滑定速（约 60 次/分）。
