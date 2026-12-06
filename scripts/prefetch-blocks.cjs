@@ -293,6 +293,9 @@ async function main() {
   }
   const { fetchGlobalAllData } = loadEsm('lib/db/SiteDataApi.js')
   const { fetchNotionPageBlocks } = loadEsm('lib/db/notion/getPostBlocks.js')
+  const { getNotionCacheRoot, getNotionPageDataDir } = loadEsm(
+    'lib/cache/build_session.js'
+  )
 
   const pageId = process.env.NOTION_PAGE_ID || BLOG.NOTION_PAGE_ID
   if (!pageId) {
@@ -302,6 +305,12 @@ async function main() {
 
   console.log(
     `[prefetch] 开始：pageId=${String(pageId).split(',')[0]} 单请求超时=${FETCH_TIMEOUT_MS}ms`
+  )
+
+  // 临时诊断：把缓存目录与落盘结果打出来，确认构建进程能不能看到同一个文件
+  const pageDataDir = getNotionPageDataDir()
+  console.log(
+    `[prefetch] 块缓存=${getNotionCacheRoot()} 全站缓存=${pageDataDir} cwd=${ROOT}`
   )
 
   let allPages = []
@@ -369,6 +378,16 @@ async function main() {
         error?.message || error
       )
     }
+  }
+
+  try {
+    const { listFiles } = { listFiles: d => fs.readdirSync(d) }
+    const cacheRoot = getNotionCacheRoot()
+    console.log(
+      `[prefetch] 落盘检查 blocks/data=${listFiles(path.join(cacheRoot, 'data')).length} 个，page-data=${listFiles(pageDataDir).length} 个`
+    )
+  } catch (error) {
+    console.error('[prefetch] 落盘检查失败：', error?.message || error)
   }
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1)
