@@ -1,5 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const os = require('node:os')
 const BLOG = require('./blog.config')
 const { extractLangPrefix } = require('./lib/utils/pageId')
 const { isExport } = require('./lib/utils/buildMode')
@@ -99,20 +100,38 @@ const preBuild = (function () {
     }
   }
 
-  const notionCacheRoot = path.resolve(__dirname, '.next', 'cache', 'notion')
+  // 2026-12-07：块缓存与全站级页面数据都挪到 .notion-cache/（见 lib/cache/build_session.js），
+  // 这里按同一套规则定位，避免 `.next` 重建时把两者一起清掉。
+  const notionCacheRoot = path.resolve(
+    __dirname,
+    process.env.NOTION_BLOCK_CACHE_DIR ||
+      process.env.NOTION_NEXT_NOTION_CACHE_DIR ||
+      path.join('.notion-cache', 'blocks')
+  )
+  const notionPageDataDir = path.resolve(
+    __dirname,
+    process.env.NOTION_PAGE_DATA_DIR || path.join('.notion-cache', 'page-data')
+  )
   const dataDir = path.join(notionCacheRoot, 'data')
-  const prefetchDir = path.join(notionCacheRoot, 'sessions')
+  // 锁目录（lib/cache/file_lock.js）放在临时目录、按会话隔离，这里只清理本会话那份
+  const lockRootDir = path.join(os.tmpdir(), 'notionnext-locks')
   const sessionFile = path.join(notionCacheRoot, 'build-session.json')
   const sessionId = `${process.env.npm_lifecycle_event}-${Date.now()}-${process.pid}`
 
   if (process.env.NOTION_BUILD_CACHE_PURGE_DATA === 'true') {
     fs.rmSync(dataDir, { recursive: true, force: true })
+    if (notionPageDataDir !== dataDir) {
+      fs.rmSync(notionPageDataDir, { recursive: true, force: true })
+    }
     console.log('Purged persistent Notion data cache')
   } else {
     pruneTransientNotionDataCache(dataDir)
     console.log('Preserved versioned Notion page block cache')
+    // 全站级数据只保留一天内的：更早的条目反正会被 Notion 的改动判为过期，
+    // 留着只会让每个子进程再拉一次全站列表。
+    pruneStaleNotionPageData(notionPageDataDir)
   }
-  fs.rmSync(prefetchDir, { recursive: true, force: true })
+  fs.rmSync(path.join(lockRootDir, sessionId), { recursive: true, force: true })
   fs.mkdirSync(notionCacheRoot, { recursive: true })
   fs.writeFileSync(
     sessionFile,
@@ -159,6 +178,32 @@ function pruneTransientNotionDataCache(dataDir) {
 
   console.log(
     `Pruned transient Notion cache entries: removed=${removed} kept=${kept}`
+  )
+}
+
+/** 全站级页面数据：只保留 24 小时内的条目 */
+function pruneStaleNotionPageData(dir) {
+  if (!dir || !fs.existsSync(dir)) {
+    return
+  }
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000
+  let removed = 0
+  let kept = 0
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue
+    const file = path.join(dir, name)
+    try {
+      const entry = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (Number(entry?.updatedAt) >= cutoff) {
+        kept++
+        continue
+      }
+    } catch {}
+    fs.rmSync(file, { force: true })
+    removed++
+  }
+  console.log(
+    `Pruned stale Notion page data entries: removed=${removed} kept=${kept}`
   )
 }
 

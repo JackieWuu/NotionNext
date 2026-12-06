@@ -68,3 +68,6 @@ package-lock.json
 .perf/
 tsconfig.tsbuildinfo
 webpack-internal:/
+
+# Notion 抓取缓存（2026-12-07 起落在 .notion-cache/）
+/.notion-cache

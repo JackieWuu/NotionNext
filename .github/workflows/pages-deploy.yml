@@ -48,20 +48,36 @@ jobs:
         run: yarn install --frozen-lockfile --network-timeout 600000
 
       - name: Restore Notion block cache
-        # 每次 run 都是全新 checkout，.next/cache/notion 默认不跨 run 保留，于是每天都要从零抓
-        # 全部 block（约 180 次请求）；连续两次构建就会把限流额度用穿。
-        # 缓存键里含 page.lastEditedDate：改过的页面自然 miss，没改的页面 0 次请求。
+        # 2026-12-07：块缓存放在 .notion-cache/blocks（与 page-data 分开），next build 的
+        # preBuild 只在这两个目录里按规则剪枝，不再碰 .next。缓存键由更细粒度的
+        # actions/cache/save 步骤生成，restore-keys 前缀匹配即可复用最近一次。
         uses: actions/cache/restore@v4
         with:
-          path: .next/cache/notion
+          path: .notion-cache/blocks
           key: notion-blocks-${{ github.run_id }}
           restore-keys: notion-blocks-
+
+      - name: Restore Notion page data cache
+        # 每次 run 都是全新 checkout，页面数据默认不跨 run 保留，于是每天都要从零抓
+        # 全部 block（约 180 次请求）；连续两次构建就会把限流额度用穿。
+        # 缓存键里含 page.lastEditedDate，改过的页面自然 miss，没改的页面 0 次请求。
+        # 2026-12-07：缓存目录从 .next/cache/notion 改为 .notion-cache/page-data。
+        # next build 每次都会「Pruned transient Notion cache entries, kept=96」，把
+        # build_static_paths / global_data / site_ 这些全站级条目删掉，导致每个子进程都要
+        # 重新拉一次全站列表；而用户文章一改，这些条目本来就是过期数据，复用是安全的。
+        uses: actions/cache/restore@v4
+        with:
+          path: .notion-cache/page-data
+          key: notion-page-data-${{ github.run_id }}
+          restore-keys: notion-page-data-
 
       - name: 预热优先页面
         # 2026-12-07：原先在 next build 的每个子进程里全量预热 96 篇（并发 1、间隔 1s），
         # 单篇挂住就把整次构建拖到取消。改为在构建前单独跑一次批量预热：
-        # 只预热 top5 默认 + top5 最新共约 10 篇，失败只记日志不阻断（非 0 也继续）。
-        run: node scripts/prefetch-blocks.mjs || true
+        # 只预热 top5 默认 + top5 最新共约 10 篇。
+        # 这一步失败就整次构建失败（不写 || true）：真正的问题是白名单页（含置顶的爱快文章）
+        # 的正文抓不下来，继续构建只会产出旧正文并「部署成功」。
+        run: node scripts/prefetch-blocks.cjs
         env:
           NOTION_PAGE_ID: ${{ secrets.NOTION_PAGE_ID }}
           BUILD_PREFETCH_CONCURRENCY: '1'
@@ -69,6 +85,9 @@ jobs:
           NOTION_BUILD_RATE_MIN_INTERVAL_MS: '1000'
           NOTION_FETCH_TIMEOUT_MS: '30000'
           NOTION_CALL_TIMEOUT_MS: '60000'
+          NEXT_DISABLE_FILE_CACHE: 'false'
+          NOTION_PAGE_DATA_DIR: .notion-cache/page-data
+          NOTION_BLOCK_CACHE_DIR: .notion-cache/blocks
 
       - name: 清理构建期锁文件
         # 预热脚本与 next build 若被中断，锁文件可能残留；在构建前清一遍，避免互等。
@@ -94,6 +113,8 @@ jobs:
           NOTION_FETCH_RETRIES: '2'
           NOTION_CALL_TIMEOUT_MS: '300000'
           BUILD_STATIC_PATHS_TIMEOUT_MS: '300000'
+          NOTION_PAGE_DATA_DIR: .notion-cache/page-data
+          NOTION_BLOCK_CACHE_DIR: .notion-cache/blocks
           # 分钟窗口上限一旦成为瓶颈，RateLimiter 会攒请求、窗口一翻滚再一次性放行，
           # 形成突发并再次触发 429。设成高于间隔能产生的速率（120 > 60）让它永不生效，
           # 只靠 1s 间隔平滑定速（约 60 次/分）。
@@ -105,8 +126,15 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: .next/cache/notion
+          path: .notion-cache/blocks
           key: notion-blocks-${{ github.run_id }}
+
+      - name: Save Notion page data cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .notion-cache/page-data
+          key: notion-page-data-${{ github.run_id }}
 
       - name: 校验空正文文章（构建闸门）
         # 抓取失败的页面仍会「成功」导出成无正文页，这里兜住：有空正文就不许发布。
