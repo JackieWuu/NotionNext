@@ -9,13 +9,13 @@ on:
   push:
     branches: [main]
   schedule:
-    # 2026-12-06：daily 单跑点被 GitHub schedule 排队（实测漂移 4.5–10.5 h，改文到上线的延迟
-    # 名义 8 h、实际 12–19 h，2026-12-04 之后还出现过 3 天没有任何运行）。改为每 2 小时一次：
-    # 名义最大延迟 2 h，叠加约 30 min 构建时间。GitHub 在繁忙时段会延迟甚至跳过 schedule
-    # （整点最忙，故错开 :00），跳过时下一次仍在 2 h 内到达。
-    # 约 12 次/天 × 构建分钟数；公开仓库 Actions 分钟数免费，但需留意 Notion 请求量与配额。
-    # 另注：本文件的 push 触发只对本文件所在的 .github/ 变更生效，靠 push 同步 Notion 改文不可行。
-    - cron: '5 */2 * * *'
+    # 2026-12-07：改成「变更才构建」后，cron 只做兜底——香港机的 notion-watch
+    # （tools/blog-watch/）每 5 分钟查 Notion 指纹，变了才 dispatch。这里降到每 6 小时：
+    # Cloudflare Pages 免费版 500 部署/月，每 2 小时约 360/月太贴上限；兜底 6 小时意味着
+    # 变更检测彻底失效时，最迟 6 小时仍会重建一次。
+    # 历史：2026-12-06 从 daily 改为每 2 小时，是为了绕开 GitHub schedule 的排队漂移
+    # （实测 4.5–10.5 h，甚至整周不跑）；现在延迟由变更检测负责，schedule 只兜底。
+    - cron: '5 */6 * * *'
   workflow_dispatch:
     inputs:
       reason:
