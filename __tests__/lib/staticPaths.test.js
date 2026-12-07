@@ -25,6 +25,9 @@ describe('staticPaths build helpers', () => {
     jest.clearAllMocks()
 
     getOrSetDataWithCache.mockImplementation((_key, loader) => loader())
+    // getStaticPathsBase 在 export 模式下会对预热结果做 diagWrap(p.finally) 包装，
+    // 未设返回值时 jest.fn() 返回 undefined，会直接抛 TypeError。
+    prefetchAllBlockMaps.mockResolvedValue(undefined)
   })
 
   it('shares allPages lookups within a process', async () => {

@@ -28,7 +28,7 @@ describe('withFileLock', () => {
     delete process.env.NOTION_NEXT_NOTION_CACHE_DIR
   })
 
-  it('waits for the lock holder cache result instead of bypassing in wait mode', async () => {
+  it('downgrades wait strategy to bypass on timeout (lock holder may be killed)', async () => {
     const { cacheDir, withFileLock } = await loadFileLockWithTempCache()
     let cachedValue = null
     let calls = 0
@@ -68,11 +68,13 @@ describe('withFileLock', () => {
         }
       )
 
+      // 2026-12-06：'wait' 被主动降级为 bypass——Next 多进程收集页面数据时会杀掉
+      // 持有锁的子进程，等待者若死等缓存会拖满 maxWaitMs；绕过锁自己取数是安全降级。
       await expect(Promise.all([holder, waiter])).resolves.toEqual([
         'from-holder',
-        'from-holder'
+        'from-waiter'
       ])
-      expect(calls).toBe(1)
+      expect(calls).toBe(2)
     } finally {
       fs.rmSync(cacheDir, { recursive: true, force: true })
     }
