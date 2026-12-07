@@ -24,13 +24,29 @@ export class RateLimiter {
     private minIntervalMs = 300
   ) { }
 
+  private isHolderAlive(): boolean {
+    if (!this.lockFilePath) return false
+    try {
+      const pid = Number(fs.readFileSync(this.lockFilePath, 'utf8').trim())
+      if (!Number.isInteger(pid) || pid <= 0) return false
+      process.kill(pid, 0)
+      return true
+    } catch (err) {
+      const e = err as NodeError
+      if (e.code === 'ESRCH') return false
+      return true // EPERM 等：进程还在，只是没权限发信号
+    }
+  }
+
   private async acquireLock() {
     if (!this.lockFilePath) return
-    // 如果锁文件存在且创建时间过久（比如 >5分钟），认为是陈旧锁，直接删除
+    // 2026-12-07：原先「锁超过 30 秒就当死的删掉」，会把正在等接口返回的进程的锁
+    // 抢走，导致多个构建子进程同时抓同一份数据。改为：持有者进程已不存在才删；
+    // 进程还在就尊重它，只留 10 分钟兜底（防 PID 复用等极端情况）。
     if (fs.existsSync(this.lockFilePath)) {
       const stats = fs.statSync(this.lockFilePath)
       const age = Date.now() - stats.ctimeMs
-      if (age > 30 * 1000) { // 30秒
+      if (!this.isHolderAlive() || age > 10 * 60 * 1000) {
         try {
           fs.unlinkSync(this.lockFilePath)
           console.warn('[限流] 删除陈旧锁文件:', this.lockFilePath)
