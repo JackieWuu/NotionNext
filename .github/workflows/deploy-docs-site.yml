@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
   deploy:
+    # 本 fork 不托管上游文档站（Cloudflare 账号里没有 notionnext-docs 项目）。
+    # 上游仓库照常部署；fork 里跳过，避免每次改 package.json / yarn.lock 都红一次。
+    if: github.repository == 'notionnext-org/NotionNext'
     runs-on: ubuntu-latest
     permissions:
       contents: read
