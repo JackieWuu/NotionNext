@@ -71,3 +71,9 @@ webpack-internal:/
 
 # Notion 抓取缓存（2026-12-07 起落在 .notion-cache/）
 /.notion-cache
+
+# Local AI planning and review records
+/_project-ai/
+
+# Local Cloudflare Worker route configuration
+/cloudflare/notion-image-proxy/wrangler.toml
