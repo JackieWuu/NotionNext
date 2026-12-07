@@ -22,8 +22,20 @@ const originalImageConfig = {
   RANDOM_IMAGE_REPLACE_TEXT: BLOG.RANDOM_IMAGE_REPLACE_TEXT
 }
 
+// 本 fork 的图片反代（NOTION_HOST 含 /notion-image）会在转发前解码一次，
+// 因此应用侧对源地址做两级编码；上游单测按一级编码写，这里统一解到明文再断言。
+const decodeProxyPath = path => {
+  let value = path
+  for (let i = 0; i < 3 && value.includes('%'); i++) {
+    const next = decodeURIComponent(value)
+    if (next === value) break
+    value = next
+  }
+  return value
+}
+
 const proxySource = image =>
-  decodeURIComponent(new URL(image).pathname.split('/image/')[1])
+  decodeProxyPath(new URL(image).pathname.split('/image/')[1])
 
 describe('mapImgUrl 外链图片', () => {
   beforeEach(() => {
@@ -40,7 +52,7 @@ describe('mapImgUrl 外链图片', () => {
     const ret = mapImgUrl(hotlinkBlockedUrl, block, 'block', false)
 
     expect(ret).toContain(`${BLOG.NOTION_HOST}/image/`)
-    expect(ret).toContain(encodeURIComponent(hotlinkBlockedUrl))
+    expect(proxySource(ret)).toBe(hotlinkBlockedUrl)
     expect(ret).toContain('table=block')
     expect(ret).toContain('id=block-id-1')
     // 原始外链不应直接出现（直出会被源站防盗链拒绝）
@@ -111,8 +123,7 @@ describe('mapImgUrl 外链图片', () => {
       // 仍走防盗链中转
       expect(ret).toContain(`${BLOG.NOTION_HOST}/image/`)
       // 被编码进代理地址的源 URL 必须带上压缩参数，否则图片不再被压缩
-      const encoded = ret.split('/image/')[1].split('?')[0]
-      const source = decodeURIComponent(encoded)
+      const source = decodeProxyPath(ret.split('/image/')[1].split('?')[0])
       expect(source).toContain('width=800')
       expect(source).toContain('q=50')
       expect(source).toContain('fmt=webp')
@@ -123,7 +134,7 @@ describe('mapImgUrl 外链图片', () => {
       const block = { type: 'image', id: 'unsplash-2' }
       const ret = mapImgUrl(unsplashUrl, block, 'block', true)
 
-      const source = decodeURIComponent(ret.split('/image/')[1].split('?')[0])
+      const source = decodeProxyPath(ret.split('/image/')[1].split('?')[0])
       expect(source).toContain(`width=${siteConfig('IMAGE_COMPRESS_WIDTH')}`)
     })
 
@@ -137,7 +148,7 @@ describe('mapImgUrl 外链图片', () => {
 
       expect(ret).toContain(`${BLOG.NOTION_HOST}/image/`)
       // 非 Unsplash 源站没有已知的压缩参数约定，源 URL 应保持原样
-      const source = decodeURIComponent(ret.split('/image/')[1].split('?')[0])
+      const source = decodeProxyPath(ret.split('/image/')[1].split('?')[0])
       expect(source).toBe(hotlinkBlockedUrl)
     })
 
@@ -149,7 +160,7 @@ describe('mapImgUrl 外链图片', () => {
       }
       const ret = mapImgUrl(unsplashUrl, block, 'block', false)
 
-      const source = decodeURIComponent(ret.split('/image/')[1].split('?')[0])
+      const source = decodeProxyPath(ret.split('/image/')[1].split('?')[0])
       expect(source).not.toContain('width=800')
     })
   })
