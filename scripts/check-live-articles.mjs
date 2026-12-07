@@ -18,7 +18,9 @@
  *            blockMap 块数为 0、wordCount 为 0（＝今天的「空正文」事故）
  *  - 硬失败：抽样配图的失败比例超过 --max-image-fail-ratio（默认 10%）
  *            （＝今天的「配图大面积 404」事故；零星失效的外部图不拦，只报警）
- *  - 软告警：个别配图 404/400（多是外部站点自己删了图，如论坛 favicon），逐条列出入报告
+ *  - 软告警：个别配图 404/400（多是外部站点自己删了图），逐条列出入报告
+ *  - 图标（favicon/.ico）不计入配图失败率：它们是文章引用的外部站点图标或 Notion 旧
+ *    图床里早已失效的 collection 图标（2026-12-02 定为外部欠账），会单独计数列在报告里
  *
  * 退出码：0 通过（可能带告警）；1 有硬失败。
  */
@@ -75,12 +77,24 @@ function parseSitemap (xml) {
 
 function extractImageUrls (html) {
   const found = new Set()
-  for (const m of html.matchAll(/\/notion-image\/[^"'\\\s>]+/g)) {
+  // 页面里有两处 URL 来源：HTML 属性（&amp; 转义）和 __NEXT_DATA__ JSON（\u0026 转义）。
+  // 不先还原就会在 & 处截断，拿到的 URL 缺 id 参数，探测必然 400——2026-12-07 实测。
+  const normalized = html
+    .replace(/\\u0026/g, '&')
+    .replace(/\\u003d/g, '=')
+  for (const m of normalized.matchAll(/\/notion-image\/[^"'\\\s>]+/g)) {
     let u = m[0].replace(/&amp;/g, '&')
     if (u.startsWith('/')) u = BASE + u
     if (u.startsWith('http')) found.add(u)
   }
   return [...found]
+}
+
+// 图标不是正文配图：favicon.ico 多是文章里引用的外部站点图标，或 Notion 旧图床里
+// 早已失效的 collection 图标（Notion 侧已删/返回 400）。2026-12-02 已定为外部欠账、
+// 按软告警处理；若把它们计入配图失败率，会让（正确的）构建因为几个旧图标被判红。
+function isIconImage (url) {
+  return /favicon|\.ico(\?|$)/i.test(url)
 }
 
 async function checkArticle (url) {
@@ -120,7 +134,8 @@ async function checkArticle (url) {
   if (blockCount <= 0) bodyProblems.push('正文块数为 0（空正文）')
   if (!post.wordCount || post.wordCount <= 0) bodyProblems.push(`wordCount=${post.wordCount}`)
 
-  const images = extractImageUrls(page.body)
+  const allImages = extractImageUrls(page.body)
+  const images = allImages.filter(u => !isIconImage(u))
   // 抽样优先取正文插图（/notion-image/image/），封面占位图排后面
   const ranked = [
     ...images.filter(u => u.includes('/notion-image/image/')),
@@ -133,7 +148,7 @@ async function checkArticle (url) {
     imageResults.push({ url: img, ...r })
   }
 
-  return { url, bodyProblems, imageResults, blockCount, wordCount: post.wordCount || 0, imageCount: images.length }
+  return { url, bodyProblems, imageResults, blockCount, wordCount: post.wordCount || 0, imageCount: images.length, iconCount: allImages.length - images.length }
 }
 
 async function runPool (items, worker) {
@@ -188,8 +203,10 @@ async function main () {
   const { badBody, imgs, badImgs } = s
   const ratio = imgs.length ? badImgs.length / imgs.length : 0
   const fmtPct = x => `${(x * 100).toFixed(1)}%`
+  const iconCount = results.reduce((n, r) => n + (r.iconCount || 0), 0)
 
   console.log(`正文：${results.length - badBody.length}/${results.length} 篇正常；图片探活：${imgs.length - badImgs.length}/${imgs.length} 张可访问（失败率 ${fmtPct(ratio)}）`)
+  if (iconCount) console.log(`（另有 ${iconCount} 个 favicon/.ico 图标类请求，按外部欠账跳过，不计入配图失败率）`)
 
   let failed = false
   if (badBody.length) {
