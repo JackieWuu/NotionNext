@@ -1,0 +1,28 @@
+name: probe-notion
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 探测 GitHub 机器到 Notion 的通路
+        run: |
+          set -x
+          echo "=== DNS ==="
+          getent hosts www.notion.so api.notion.com || echo "DNS 解析失败"
+          echo "=== TCP 443 ==="
+          timeout 10 bash -c 'cat < /dev/null > /dev/tcp/www.notion.so/443' && echo "www.notion.so:443 OK" || echo "www.notion.so:443 FAIL"
+          timeout 10 bash -c 'cat < /dev/null > /dev/tcp/api.notion.com/443' && echo "api.notion.com:443 OK" || echo "api.notion.com:443 FAIL"
+          echo "=== HTTP GET ==="
+          for u in https://www.notion.so/api/v3/ https://api.notion.com/v1/users/me; do
+            curl -sS -m 25 -o /dev/null -A "NotionNext (+https://github.com/NotionNext/NotionNext)" \
+              -w "$u -> code=%{http_code} dns=%{time_namelookup}s conn=%{time_connect}s tls=%{time_appconnect}s total=%{time_total}s\n" "$u" || echo "GET FAILED $u"
+          done
+          echo "=== HTTP POST（模拟真实取页请求）==="
+          curl -sS -m 25 -o /dev/null -X POST \
+            -H 'content-type: application/json' \
+            -H 'User-Agent: NotionNext (+https://github.com/NotionNext/NotionNext)' \
+            -d '{"pageId":"00000000-0000-0000-0000-000000000000"}' \
+            -w "POST loadPageChunk -> code=%{http_code} conn=%{time_connect}s total=%{time_total}s\n" \
+            https://www.notion.so/api/v3/loadPageChunk || echo "POST FAILED"
