@@ -1,0 +1,21 @@
+name: probe-ipv6
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: IPv4 / IPv6 / Node fetch 对比
+        run: |
+          set -x
+          echo "=== curl 强制 IPv4 ==="
+          curl -4 -sS -m 15 -o /dev/null -w "IPv4: %{http_code} %{time_total}s\n" https://www.notion.so/ || echo "IPv4 FAIL"
+          echo "=== curl 强制 IPv6 ==="
+          curl -6 -sS -m 15 -o /dev/null -w "IPv6: %{http_code} %{time_total}s\n" https://www.notion.so/ || echo "IPv6 FAIL"
+          echo "=== Node 默认解析顺序 ==="
+          node -e "const t=Date.now();fetch('https://www.notion.so/api/v3/').then(r=>console.log('node default:',r.status,Date.now()-t+'ms')).catch(e=>console.log('node default ERR:',e.message,Date.now()-t+'ms'))"
+          echo "=== Node ipv4first ==="
+          NODE_OPTIONS=--dns-result-order=ipv4first node -e "const t=Date.now();fetch('https://www.notion.so/api/v3/').then(r=>console.log('node ipv4first:',r.status,Date.now()-t+'ms')).catch(e=>console.log('node ipv4first ERR:',e.message,Date.now()-t+'ms'))"
