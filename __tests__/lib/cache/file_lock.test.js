@@ -30,19 +30,18 @@ describe('withFileLock', () => {
 
   it('downgrades wait strategy to bypass on timeout (lock holder may be killed)', async () => {
     const { cacheDir, withFileLock } = await loadFileLockWithTempCache()
-    let cachedValue = null
     let calls = 0
 
     try {
+      // holder 持锁 50ms；readCache 恒为 null（模拟持有者最终没把结果写进缓存）。
       const holder = withFileLock(
         'shared-build-key',
         async () => {
           calls++
           await sleep(50)
-          cachedValue = 'from-holder'
-          return cachedValue
+          return 'from-holder'
         },
-        () => cachedValue,
+        () => null,
         {
           timeout: 1000,
           staleLockMs: 5000,
@@ -53,18 +52,20 @@ describe('withFileLock', () => {
 
       await sleep(5)
 
+      // timeout: 0 让等待者必然走进超时分支；'wait' 已被 normalizeOptions 降级为 bypass，
+      // 于是它直接执行自己的 fn，而不是等持有者把缓存写出来。
       const waiter = withFileLock(
         'shared-build-key',
         () => {
           calls++
           return 'from-waiter'
         },
-        () => cachedValue,
+        () => null,
         {
-          timeout: 10,
+          timeout: 0,
           staleLockMs: 5000,
           timeoutStrategy: 'wait',
-          maxWaitMs: 1000
+          maxWaitMs: 0
         }
       )
 
