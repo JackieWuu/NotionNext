@@ -75,6 +75,30 @@ describe('staticPaths build helpers', () => {
     })
   })
 
+  it('rejects an empty allPages result instead of caching it', async () => {
+    isExport.mockReturnValue(false)
+    fetchGlobalAllData.mockResolvedValueOnce({ allPages: [] })
+    getPriorityPages.mockReturnValue([])
+
+    await jest.isolateModulesAsync(async () => {
+      const { getSharedAllPages } = require('@/lib/build/staticPaths')
+
+      // 空数组是 truthy：旧实现会把它写进缓存，下一轮 restore 后继续命中空清单。
+      await expect(getSharedAllPages({ from: 'slug-paths' })).rejects.toThrow(
+        /空的全站清单/
+      )
+
+      // 抛错后不能把 rejected promise 驻留在内存里：下一次必须重新拉取。
+      fetchGlobalAllData.mockResolvedValueOnce({
+        allPages: [{ id: '1', slug: 'hello', type: 'Post', status: 'Published' }]
+      })
+      await expect(getSharedAllPages({ from: 'slug-paths' })).resolves.toEqual([
+        { id: '1', slug: 'hello', type: 'Post', status: 'Published' }
+      ])
+      expect(fetchGlobalAllData).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it('prefetches once per route call in export mode and returns all matching paths', async () => {
     isExport.mockReturnValue(true)
     fetchGlobalAllData.mockResolvedValue({
