@@ -118,7 +118,7 @@ jobs:
           NOTION_FETCH_TIMEOUT_MS: '30000'
           NOTION_FETCH_RETRIES: '2'
           NOTION_CALL_TIMEOUT_MS: '300000'
-          BUILD_STATIC_PATHS_TIMEOUT_MS: '300000'
+          BUILD_STATIC_PATHS_TIMEOUT_MS: '1200000'
           NOTION_PAGE_DATA_DIR: .notion-cache/page-data
           NOTION_BLOCK_CACHE_DIR: .notion-cache/blocks
           # 分钟窗口上限一旦成为瓶颈，RateLimiter 会攒请求、窗口一翻滚再一次性放行，
