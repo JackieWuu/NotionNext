@@ -163,3 +163,23 @@ jobs:
         run: |
           echo "部署完成：https://www.jackiewu.top" >> "$GITHUB_STEP_SUMMARY"
           echo "触发方式：${{ github.event_name }}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 失败通知（Telegram）
+        # 2026-12-07：这次故障从「Actions 被停用」到「构建全红」三天没人知道，是用户
+        # 发现文章没更新才排查的。失败时把 run 链接推到手边，别再等读者报。
+        # 未配置 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 时静默跳过，不拖垮 job。
+        if: failure()
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
+            echo "未配置 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID，跳过通知"
+            exit 0
+          fi
+          text="❌ 博客构建失败
+          workflow: ${{ github.workflow }}
+          ref: ${{ github.ref_name }} · 触发: ${{ github.event_name }}
+          run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -sS --fail -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            -d "chat_id=${TG_CHAT}" --data-urlencode "text=${text}" >/dev/null
