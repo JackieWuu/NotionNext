@@ -112,6 +112,7 @@ jobs:
           true
 
       - name: Build static export
+        id: build_export
         run: yarn export
         env:
           # 构建期变量：与 Vercel production 环境保持一致
@@ -159,6 +160,7 @@ jobs:
         run: node scripts/check-empty-articles.mjs out
 
       - name: Deploy to Cloudflare Pages
+        id: deploy_pages
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -166,6 +168,7 @@ jobs:
           command: pages deploy out --project-name=jackiewu-blog --branch=main
 
       - name: 部署后线上核验（正文 + 配图）
+        id: live_check
         # 2026-12-02 起强制：每次部署后直接读线上页面核验，不信构建日志。
         # 两次事故（47 篇空正文、1549 张配图 404）都是线上才暴露，老文章受影响最重，
         # 分别是读者报的。判据：每篇 blockMap 有块、wordCount > 0；配图抽样失败率 ≤ 10%。
@@ -180,16 +183,31 @@ jobs:
         # 2026-12-07：这次故障从「Actions 被停用」到「构建全红」三天没人知道，是用户
         # 发现文章没更新才排查的。失败时把 run 链接推到手边，别再等读者报。
         # 未配置 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID 时静默跳过，不拖垮 job。
+        # 2026-12-08：run 48077256249 的失败其实发生在「部署后线上核验」，构建与部署都成功了，
+        # 而文案只写「构建失败」，会把人引向错误方向。改为逐阶段列出结果。
         if: failure()
         env:
           TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BUILD_OUTCOME: ${{ steps.build_export.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy_pages.outcome }}
+          LIVE_OUTCOME: ${{ steps.live_check.outcome }}
         run: |
           if [ -z "$TG_TOKEN" ] || [ -z "$TG_CHAT" ]; then
             echo "未配置 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID，跳过通知"
             exit 0
           fi
-          text="❌ 博客构建失败
+          stage() {
+            case "$1" in
+              success) echo "成功" ;;
+              failure) echo "失败" ;;
+              cancelled) echo "取消" ;;
+              skipped) echo "跳过" ;;
+              *) echo "未运行" ;;
+            esac
+          }
+          text="❌ 博客流水线失败
+          构建: $(stage "$BUILD_OUTCOME") · 部署: $(stage "$DEPLOY_OUTCOME") · 核验: $(stage "$LIVE_OUTCOME")
           workflow: ${{ github.workflow }}
           ref: ${{ github.ref_name }} · 触发: ${{ github.event_name }}
           run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

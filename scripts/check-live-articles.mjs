@@ -22,6 +22,9 @@
  *  - 图标（favicon/.ico）不计入配图失败率：它们是文章引用的外部站点图标或 Notion 旧
  *    图床里早已失效的 collection 图标（2026-12-02 定为外部欠账），会单独计数列在报告里
  *
+ *  - 取 sitemap 遇 5xx / 网络错误重试 3 次（间隔 5s）；4xx 是确定性失败，立即判失败不白等
+ *    （2026-12-08：部署完成 1.3s 后 Pages 边缘回了一次瞬时 500，把整条流水线判红）
+ *
  * 退出码：0 通过（可能带告警）；1 有硬失败。
  */
 
@@ -36,6 +39,8 @@ const IMG_SAMPLE = Number(getArg('sample', '3'))
 const CONCURRENCY = Number(getArg('concurrency', '5'))
 const MAX_IMG_FAIL_RATIO = Number(getArg('max-image-fail-ratio', '0.1'))
 const RETRY_WAIT_MS = Number(getArg('retry-wait', '15000'))
+const SITEMAP_ATTEMPTS = Math.max(1, Number(getArg('sitemap-attempts', '3')))
+const SITEMAP_RETRY_WAIT_MS = Number(getArg('sitemap-retry-wait', '5000'))
 const UA = 'notionnext-live-check/1.0 (+https://www.jackiewu.top)'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -50,6 +55,33 @@ async function fetchWithTimeout (url, opts = {}, timeout = 45000) {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * 取 sitemap：5xx / 网络错误重试，4xx 立即判失败。
+ *
+ * 2026-12-08 run 48077256249：部署步骤 14:08:15.64Z 打印 Deployment complete，
+ * 核验 14:08:16.9Z 请求 /sitemap.xml 拿到 500（香港 NPM 日志显示该 500 来自上游
+ * jackiewu-blog.pages.dev），约 1 分钟后同一地址 200。属 Pages 切部署的传播窗口，
+ * 不该让整条流水线红着报警。4xx 则是路径或发布配置真的不对，重试只会拖时间。
+ */
+async function fetchSitemap () {
+  let last = { ok: false, detail: '未发起请求' }
+  for (let attempt = 1; attempt <= SITEMAP_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetchWithTimeout(`${BASE}/sitemap.xml`, { headers: { 'user-agent': UA } })
+      if (res.status === 200) return { ok: true, res }
+      last = { ok: false, detail: `HTTP ${res.status}` }
+      if (res.status >= 400 && res.status < 500) return last
+    } catch (e) {
+      last = { ok: false, detail: `请求异常：${String((e && e.message) || e)}` }
+    }
+    if (attempt < SITEMAP_ATTEMPTS) {
+      console.log(`sitemap 第 ${attempt}/${SITEMAP_ATTEMPTS} 次失败（${last.detail}），${SITEMAP_RETRY_WAIT_MS / 1000}s 后重试…`)
+      await sleep(SITEMAP_RETRY_WAIT_MS)
+    }
+  }
+  return last
 }
 
 async function probeImage (url) {
@@ -174,12 +206,12 @@ function summarize (results) {
 
 async function main () {
   console.log(`线上核验起点：${BASE}`)
-  const sm = await fetchWithTimeout(`${BASE}/sitemap.xml`, { headers: { 'user-agent': UA } })
-  if (sm.status !== 200) {
-    console.error(`❌ 取 sitemap 失败：HTTP ${sm.status}`)
+  const sm = await fetchSitemap()
+  if (!sm.ok) {
+    console.error(`❌ 取 sitemap 失败（最多尝试 ${SITEMAP_ATTEMPTS} 次）：${sm.detail}`)
     process.exit(1)
   }
-  const urls = parseSitemap(await sm.text())
+  const urls = parseSitemap(await sm.res.text())
   if (!urls.length) {
     console.error('❌ sitemap 里没有文章页，判失败')
     process.exit(1)
