@@ -22,6 +22,12 @@ on:
         description: '触发原因（仅记录用）'
         required: false
         default: 'manual'
+      force_fail:
+        # 2026-12-08：失败通知此前没有真实失败样本。这个开关只在手动触发时生效，
+        # 在构建前主动失败，用来验证末尾的 Telegram 通知；默认 false，不影响正常构建。
+        description: '仅验证失败通知：true 时在构建前主动失败（不会部署）'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
@@ -37,6 +43,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: 失败通知自检（force_fail）
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.force_fail == 'true'
+        run: |
+          echo "force_fail=true：主动失败，用于验证 Telegram 失败通知；不进入构建与部署"
+          exit 1
 
       - name: Setup Node 22
         uses: actions/setup-node@v4
